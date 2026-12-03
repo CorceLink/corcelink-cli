@@ -1,5 +1,5 @@
 {
- "api_version": "1.44.0",
+ "api_version": "1.45.0",
  "groups": [
   {
    "words": [
@@ -2692,7 +2692,7 @@
       "name": "attach_volume_ids",
       "type": "strings",
       "example": "vol-8fce2afb",
-      "desc": "Volumes existants du projet, available, attachés dès que l’instance existe (une seule instance : 422 avec count). L’instance est placée de préférence sur leur nœud, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
+      "desc": "Volumes existants du projet, available, attachés dès que l’instance existe (une seule instance : 422 avec count). L’instance est placée de préférence sur la même machine physique qu’eux, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
      },
      {
       "flag": "security-groups",
@@ -2917,7 +2917,7 @@
       "name": "attach_volume_ids",
       "type": "strings",
       "example": "vol-8fce2afb",
-      "desc": "Volumes existants du projet, available, attachés dès que l’instance existe (une seule instance : 422 avec count). L’instance est placée de préférence sur leur nœud, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
+      "desc": "Volumes existants du projet, available, attachés dès que l’instance existe (une seule instance : 422 avec count). L’instance est placée de préférence sur la même machine physique qu’eux, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
      },
      {
       "flag": "security-groups",
@@ -8725,7 +8725,7 @@
    "path": "/dns/zones/{zone}/import",
    "summary_fr": "Importer un fichier de zone (BIND)",
    "summary_en": "Import public DNS zone",
-   "description": "mode : merge (ajoute et remplace) ou replace (la zone devient le fichier). ?dry_run=true : aperçu sans rien écrire. Lignes refusées détaillées.",
+   "description": "mode : merge (par défaut depuis 1.45.0 : ajoute et remplace, ne supprime rien) ou replace (la zone devient le fichier : ce qui n’y est pas est supprimé, à demander explicitement). ?dry_run=true : aperçu sans rien écrire, avec le nombre d’enregistrements supprimés (deleted_records) et ceux de la messagerie touchés (email_records). Lignes refusées détaillées.",
    "scopes": [
     "dns:write"
    ],
@@ -8777,7 +8777,8 @@
       "enum": [
        "merge",
        "replace"
-      ]
+      ],
+      "desc": "merge par défaut (1.45.0) ; replace supprime ce qui n’est pas dans le fichier"
      },
      {
       "flag": "confirm-email-records",

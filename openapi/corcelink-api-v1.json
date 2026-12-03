@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API CorceLink",
-    "version": "1.44.0",
+    "version": "1.45.0",
     "description": "L'API CorceLink pilote vos services par programme : serveurs VPS, réseaux privés, factures et support.\n\n**Adresse** : `https://api.corcelink.fr/v1`. Toutes les requêtes passent en HTTPS, le corps est en JSON (UTF-8).\n\n**Authentification** : une clé API créée dans l'espace client (Mon compte > Accès API), transmise dans l'en-tête\n`Authorization: Bearer clk_live_…`. Chaque clé porte des permissions (`vps:read`, `vps:write`…), une date d'expiration\net, si vous le souhaitez, une liste d'adresses IP autorisées.\n\n**Organisation** : l'API est rangée par familles de produits, comme vos services.\n\n| Espace | Contenu |\n| --- | --- |\n| `/account`, `/services` | Votre compte et l'inventaire de tous vos services |\n| `/catalog` | Régions, offres, systèmes et images ISO |\n| `/compute/vps` | Serveurs VPS |\n| `/network/private-networks`, `/network/nat-gateways` | Réseaux privés et passerelles NAT |\n| `/billing` | Factures et devis |\n| `/support` | Demandes d'assistance |\n| `/cloud` | Cloud public : projets, instances, IP publiques, solde et consommation, par région |\n| `/operations` | Suivi des opérations longues, toutes familles |\n\nLes prochaines offres prendront place à côté, avec les mêmes sous-ressources (adresses IP, pare-feu, sauvegardes, journal,\nmesures, opérations) : `/compute/dedicated-servers`, `/hosting/web`, `/email/domains`, `/domains`.\n\n**Conventions**\n\n- Identifiants préfixés et stables : `vps-7c2e4a91`, `pn-4f2a9c1e`, `op-…`, `bkp-…`, `fwr-…`.\n- Champs en snake_case, dates ISO 8601 en UTC, montants en centimes avec leur devise.\n- Listes paginées par curseur : `limit` (1 à 100) et `cursor`, réponse `{ data, has_more, next_cursor }`.\n- Opérations longues : réponse `202 Accepted` avec une opération `op-…` à suivre sur `/operations/{operation_id}`.\n- En-tête `Location` sur les réponses `201` (ressource créée) et `202` (opération ou ressource à suivre) ; l'API ne\n  redirige jamais. Une réponse `3xx` vient d'une adresse mal réglée (`http://`, chemin sans `/v1`) : ne la suivez pas.\n- Écritures idempotentes : en-tête `Idempotency-Key` (conservé 24 heures). La même clé renvoie la même réponse.\n- Concurrence : les ressources modifiables renvoient un `ETag` ; envoyez-le dans `If-Match` pour ne pas écraser\n  une modification faite entre-temps.\n- Erreurs au format RFC 9457 (`application/problem+json`), avec un `code` stable et l'identifiant de la requête.\n- Langue des messages : français ou anglais selon l'en-tête `Accept-Language`.\n- Listes de valeurs extensibles : de nouvelles valeurs peuvent apparaître (par exemple une nouvelle famille de produits). Traitez une valeur inconnue sans erreur.\n- Quotas : en-têtes `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, et `Retry-After` en cas de dépassement.\n\n**Mode test** (1.42.0, comptes revendeurs) : une clé `clk_test_…`, créée sur le même écran (choix « Test »), passe par les\nmêmes contrôles et utilise la même adresse, les mêmes routes, validations, erreurs et formes de réponse ; rien de réel n'est\ntouché. Chaque réponse porte l'en-tête `CorceLink-Mode: test`. Chaque opération indique son comportement en mode test dans\n`x-test-mode` : `simulated` (objets de test), `reference` (vraies données, en lecture seule) ou `unavailable`\n(`403 test_mode_unavailable`). Scénarios d'échec : en-tête `CorceLink-Test-Scenario`. Détail : docs.corcelink.fr/api/mode-test/.\n",
     "contact": {
       "name": "Support CorceLink",
@@ -29595,7 +29595,7 @@
         ],
         "x-status": "available",
         "x-test-mode": "simulated",
-        "description": "`mode` : `merge` (ajoute et remplace) ou `replace` (la zone devient le fichier). `?dry_run=true` : aperçu sans rien écrire. Lignes refusées détaillées.\n\nPermission requise : `dns:write`.",
+        "description": "`mode` : `merge` (par défaut depuis 1.45.0 : ajoute et remplace, ne supprime rien) ou `replace` (la zone devient le fichier : ce qui n’y est pas est supprimé, à demander explicitement). `?dry_run=true` : aperçu sans rien écrire, avec le nombre d’enregistrements supprimés (`deleted_records`) et ceux de la messagerie touchés (`email_records`). Lignes refusées détaillées.\n\nPermission requise : `dns:write`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -29609,10 +29609,12 @@
                   },
                   "mode": {
                     "type": "string",
+                    "description": "`merge` par défaut (1.45.0) ; `replace` supprime ce qui n’est pas dans le fichier",
                     "enum": [
                       "merge",
                       "replace"
-                    ]
+                    ],
+                    "default": "merge"
                   },
                   "confirm_email_records": {
                     "type": "boolean"
@@ -37329,7 +37331,7 @@
               "pattern": "^vol-[0-9a-f]{8}$",
               "example": "vol-8fce2afb"
             },
-            "description": "Volumes existants du projet, `available`, attachés dès que l’instance existe (une seule instance : `422` avec `count`). L’instance est placée de préférence sur leur nœud, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
+            "description": "Volumes existants du projet, `available`, attachés dès que l’instance existe (une seule instance : `422` avec `count`). L’instance est placée de préférence sur la même machine physique qu’eux, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
           },
           "security_groups": {
             "type": "array",
@@ -41971,7 +41973,7 @@
               "pattern": "^vol-[0-9a-f]{8}$",
               "example": "vol-8fce2afb"
             },
-            "description": "Volumes existants du projet, `available`, attachés dès que l’instance existe (une seule instance : `422` avec `count`). L’instance est placée de préférence sur leur nœud, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
+            "description": "Volumes existants du projet, `available`, attachés dès que l’instance existe (une seule instance : `422` avec `count`). L’instance est placée de préférence sur la même machine physique qu’eux, sinon ils y sont déplacés. Déjà comptés (1.15.0)"
           },
           "security_groups": {
             "type": "array",
@@ -42485,6 +42487,37 @@
               }
             }
           },
+          "deleted_records": {
+            "type": "integer",
+            "description": "1.45.0 : nombre d’enregistrements (valeurs) supprimés, 0 en `merge`",
+            "example": 0
+          },
+          "email_records": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "example": "@"
+                },
+                "type": {
+                  "type": "string",
+                  "example": "MX"
+                },
+                "value": {
+                  "type": "string",
+                  "example": "10 mx1.corcelink.fr"
+                }
+              },
+              "required": [
+                "name",
+                "type",
+                "value"
+              ]
+            },
+            "description": "1.45.0 : enregistrements posés par la messagerie que l’import supprime ou remplace (confirmation `confirm_email_records` demandée)"
+          },
           "ignored_lines": {
             "type": "integer"
           },
@@ -42531,6 +42564,8 @@
           "added",
           "changed",
           "deleted",
+          "deleted_records",
+          "email_records",
           "ignored_lines",
           "refused"
         ]
