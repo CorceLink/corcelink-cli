@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API CorceLink",
-    "version": "1.42.1",
+    "version": "1.44.0",
     "description": "L'API CorceLink pilote vos services par programme : serveurs VPS, réseaux privés, factures et support.\n\n**Adresse** : `https://api.corcelink.fr/v1`. Toutes les requêtes passent en HTTPS, le corps est en JSON (UTF-8).\n\n**Authentification** : une clé API créée dans l'espace client (Mon compte > Accès API), transmise dans l'en-tête\n`Authorization: Bearer clk_live_…`. Chaque clé porte des permissions (`vps:read`, `vps:write`…), une date d'expiration\net, si vous le souhaitez, une liste d'adresses IP autorisées.\n\n**Organisation** : l'API est rangée par familles de produits, comme vos services.\n\n| Espace | Contenu |\n| --- | --- |\n| `/account`, `/services` | Votre compte et l'inventaire de tous vos services |\n| `/catalog` | Régions, offres, systèmes et images ISO |\n| `/compute/vps` | Serveurs VPS |\n| `/network/private-networks`, `/network/nat-gateways` | Réseaux privés et passerelles NAT |\n| `/billing` | Factures et devis |\n| `/support` | Demandes d'assistance |\n| `/cloud` | Cloud public : projets, instances, IP publiques, solde et consommation, par région |\n| `/operations` | Suivi des opérations longues, toutes familles |\n\nLes prochaines offres prendront place à côté, avec les mêmes sous-ressources (adresses IP, pare-feu, sauvegardes, journal,\nmesures, opérations) : `/compute/dedicated-servers`, `/hosting/web`, `/email/domains`, `/domains`.\n\n**Conventions**\n\n- Identifiants préfixés et stables : `vps-7c2e4a91`, `pn-4f2a9c1e`, `op-…`, `bkp-…`, `fwr-…`.\n- Champs en snake_case, dates ISO 8601 en UTC, montants en centimes avec leur devise.\n- Listes paginées par curseur : `limit` (1 à 100) et `cursor`, réponse `{ data, has_more, next_cursor }`.\n- Opérations longues : réponse `202 Accepted` avec une opération `op-…` à suivre sur `/operations/{operation_id}`.\n- En-tête `Location` sur les réponses `201` (ressource créée) et `202` (opération ou ressource à suivre) ; l'API ne\n  redirige jamais. Une réponse `3xx` vient d'une adresse mal réglée (`http://`, chemin sans `/v1`) : ne la suivez pas.\n- Écritures idempotentes : en-tête `Idempotency-Key` (conservé 24 heures). La même clé renvoie la même réponse.\n- Concurrence : les ressources modifiables renvoient un `ETag` ; envoyez-le dans `If-Match` pour ne pas écraser\n  une modification faite entre-temps.\n- Erreurs au format RFC 9457 (`application/problem+json`), avec un `code` stable et l'identifiant de la requête.\n- Langue des messages : français ou anglais selon l'en-tête `Accept-Language`.\n- Listes de valeurs extensibles : de nouvelles valeurs peuvent apparaître (par exemple une nouvelle famille de produits). Traitez une valeur inconnue sans erreur.\n- Quotas : en-têtes `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`, et `Retry-After` en cas de dépassement.\n\n**Mode test** (1.42.0, comptes revendeurs) : une clé `clk_test_…`, créée sur le même écran (choix « Test »), passe par les\nmêmes contrôles et utilise la même adresse, les mêmes routes, validations, erreurs et formes de réponse ; rien de réel n'est\ntouché. Chaque réponse porte l'en-tête `CorceLink-Mode: test`. Chaque opération indique son comportement en mode test dans\n`x-test-mode` : `simulated` (objets de test), `reference` (vraies données, en lecture seule) ou `unavailable`\n(`403 test_mode_unavailable`). Scénarios d'échec : en-tête `CorceLink-Test-Scenario`. Détail : docs.corcelink.fr/api/mode-test/.\n",
     "contact": {
       "name": "Support CorceLink",
@@ -78,6 +78,14 @@
     {
       "name": "Mode test",
       "description": "Clés `clk_test_…` des comptes revendeurs (1.42.0) : mêmes routes, objets de test seulement, rien de réel touché ; remise à zéro des données de test."
+    },
+    {
+      "name": "Zones DNS",
+      "description": "Zones DNS publiques (1.44.0) : domaines du compte servis par les serveurs de noms CorceLink, domaines enregistrés ailleurs (preuve TXT), enregistrements, modifications groupées atomiques, contrôle de version (`If-Match`), import et export au format BIND, propagation, journal de 90 jours, DNSSEC."
+    },
+    {
+      "name": "Applications",
+      "description": "Applications en un clic (1.44.0) : catalogue, choix à la commande d’un VPS, à sa réinstallation et à la création d’une instance du cloud public."
     }
   ],
   "paths": {
@@ -437,7 +445,7 @@
         ],
         "x-status": "available",
         "x-test-mode": "reference",
-        "description": "Taux de remise par catégorie et leur historique, mode de paiement, crédit en deux parts, limites et usage, conditions de revente. `403 reseller_only` pour un compte sans le profil revendeur (1.38.0).\n\nMode test (clé `clk_test_…`) : vrai profil (taux, conditions, crédit, limites), en lecture seule ; `limits.*.used` compte les VPS de test.\n\nPermission requise : `reseller:read`."
+        "description": "Taux de remise par catégorie et leur historique, mode de paiement, réseau par défaut des VPS (1.43.0), crédit en deux parts, limites et usage, conditions de revente. `403 reseller_only` pour un compte sans le profil revendeur (1.38.0).\n\nMode test (clé `clk_test_…`) : vrai profil (taux, conditions, crédit, limites), en lecture seule ; `limits.*.used` compte les VPS de test.\n\nPermission requise : `reseller:read`."
       }
     },
     "/services": {
@@ -851,7 +859,7 @@
         ],
         "x-status": "available",
         "x-test-mode": "simulated",
-        "description": "Commande un VPS des gammes : offre, cycle, région, image, nom d’hôte, clés SSH, référence de revente, options. `\"dry_run\": true` : devis (lignes, remise, total, crédit suffisant ou non, limite), rien n’est commandé. Paiement selon votre mode : crédit prépayé (rien n’est commandé s’il ne couvre pas le devis : `402 credit_insufficient`) ; factures (le crédit s’il couvre la facture, sinon la carte enregistrée par défaut, sinon facture à payer). Commande acceptée d’office au paiement ; l’opération `vps.order` suit le paiement (`pending`), la mise en service (`running`) et le VPS livré (`succeeded`, `result.vps_id`). Limites du revendeur (nombre de services, engagement mensuel) : `409 reseller_limit`. `Idempotency-Key` obligatoire hors devis ; plafond de commandes par clé et par heure commun avec les IP (`429 order_key_cap`). Adresse IPv4 dans un de vos blocs (1.41.0) : `ipv4` (une adresse libre) ou `network` (son bloc : première adresse libre) ; le devis la vérifie. Elle est attribuée dès la commande, avant le paiement, et le VPS ne reçoit qu’elle. Refus (rien n’est commandé) : `422 ipv4_not_in_your_prefixes`, `422 ipv4_reserved` (passerelle, réseau, diffusion, adresse utilisée chez vous), `422 ipv4_unavailable` (attribuée, en quarantaine ou en commande), `422 external_prefix_unknown`, `422 external_prefix_full`. Comptes revendeurs seulement (`403 reseller_only`) ; version des conditions de revente non acceptée : `403 reseller_terms_not_accepted`.\n\nMode test (clé `clk_test_…`) : un VPS de test (`vps-7e57…`), une commande et une facture de test (`ord-7057…`, `inv-7057…`), paiement simulé ; adresse d’un bloc vérifiée comme en production, jamais réservée ; en marche 60 secondes après. Scénarios : `provisioning_failed`, `ipv4_unavailable`, `reseller_limit`, `reseller_terms_not_accepted`.\n\nPermission requise : `orders:write`.",
+        "description": "Commande un VPS des gammes : offre, cycle, région, image, nom d’hôte, clés SSH, référence de revente, options. `\"dry_run\": true` : devis (lignes, remise, total, crédit suffisant ou non, limite), rien n’est commandé. Paiement selon votre mode : crédit prépayé (rien n’est commandé s’il ne couvre pas le devis : `402 credit_insufficient`) ; factures (le crédit s’il couvre la facture, sinon la carte enregistrée par défaut, sinon facture à payer). Commande acceptée d’office au paiement ; l’opération `vps.order` suit le paiement (`pending`), la mise en service (`running`) et le VPS livré (`succeeded`, `result.vps_id`). Limites du revendeur (nombre de services, engagement mensuel) : `409 reseller_limit`. `Idempotency-Key` obligatoire hors devis ; plafond de commandes par clé et par heure commun avec les IP (`429 order_key_cap`). Adresse IPv4 dans un de vos blocs (1.41.0) : `ipv4` (une adresse libre) ou `network` (son bloc : première adresse libre) ; le devis la vérifie. Elle est attribuée dès la commande, avant le paiement, et le VPS ne reçoit qu’elle. Sans l’un ni l’autre (1.43.0) : réseau par défaut de votre profil (`GET /v1/reseller`, `ipv4.default_network`) : une adresse CorceLink, ou la première adresse libre de vos blocs ; le devis montre l’adresse retenue, prise à la commande si elle est encore libre, sinon la suivante. Refus (rien n’est commandé) : `422 ipv4_not_in_your_prefixes`, `422 ipv4_reserved` (passerelle, réseau, diffusion, adresse utilisée chez vous), `422 ipv4_unavailable` (attribuée, en quarantaine ou en commande), `422 external_prefix_unknown`, `422 external_prefix_full`, `422 external_prefixes_full` (réseau par défaut « vos blocs », aucune adresse libre), `403 corcelink_network_not_allowed` (adresse CorceLink non prévue par vos conditions). Comptes revendeurs seulement (`403 reseller_only`) ; version des conditions de revente non acceptée : `403 reseller_terms_not_accepted`.\n\nMode test (clé `clk_test_…`) : un VPS de test (`vps-7e57…`), une commande et une facture de test (`ord-7057…`, `inv-7057…`), paiement simulé ; adresse d’un bloc vérifiée comme en production, jamais réservée ; en marche 60 secondes après. Scénarios : `provisioning_failed`, `ipv4_unavailable`, `reseller_limit`, `reseller_terms_not_accepted`.\n\nPermission requise : `orders:write`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3140,7 +3148,8 @@
                 "properties": {
                   "image_id": {
                     "type": "string",
-                    "example": "debian-13"
+                    "example": "debian-13",
+                    "description": "Système à installer ; facultatif avec `application` (1.44.0) : l’une de ses bases"
                   },
                   "ssh_keys": {
                     "type": "array",
@@ -3149,6 +3158,9 @@
                     },
                     "maxItems": 10
                   },
+                  "application": {
+                    "$ref": "#/components/schemas/ApplicationChoice"
+                  },
                   "confirm": {
                     "type": "boolean",
                     "description": "Doit valoir true : confirme l’effacement des données",
@@ -3156,7 +3168,6 @@
                   }
                 },
                 "required": [
-                  "image_id",
                   "confirm"
                 ]
               }
@@ -15418,7 +15429,8 @@
                           "memory_bytes": {
                             "oneOf": [
                               {
-                                "type": "integer"
+                                "type": "integer",
+                                "description": "Mémoire occupée, en octets, vue par l’hyperviseur : cache système du serveur compris (Linux garde en mémoire les fichiers lus récemment et libère ce cache dès qu’une application en a besoin). Pour la mémoire réellement disponible : `free -h` sur le serveur, colonne available (1.44.0)"
                               },
                               {
                                 "type": "null"
@@ -28318,6 +28330,1842 @@
         "x-test-mode": "unavailable",
         "description": "Du plus récent au plus ancien, gardés 90 jours. Filtres : `project_id`, `instance_id` ; `limit` de 1 à 200 (50 par défaut).\n\nPermission requise : `cloud:read`."
       }
+    },
+    "/dns/zones": {
+      "get": {
+        "operationId": "listPublicDnsZones",
+        "summary": "Lister les zones DNS",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicDnsZone"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Zones du compte : domaines actifs dont la zone est chez CorceLink, domaines enregistrés ailleurs (actifs ou en attente de preuve).\n\nPermission requise : `dns:read`."
+      },
+      "post": {
+        "operationId": "createPublicDnsZone",
+        "summary": "Créer une zone",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Créé",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsZone"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Domaine du compte qui utilise les serveurs de noms CorceLink : zone créée avec SOA et NS. Domaine enregistré ailleurs : zone en attente, active quand l’enregistrement TXT de preuve est vu (`POST /v1/dns/zones/{zone}/verify`), 20 au plus par compte, compte avec au moins un service actif.\n\nPermission requise : `dns:write`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "cabinet-rubinelle.fr"
+                  },
+                  "reference": {
+                    "type": "string",
+                    "description": "Compte revendeur : référence de revente"
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dns/zones/{zone}": {
+      "get": {
+        "operationId": "getPublicDnsZone",
+        "summary": "Lire une zone",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "Version de la ressource, à renvoyer dans `If-Match`",
+                "schema": {
+                  "type": "string",
+                  "example": "\"a41f0c\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsZone"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Permission requise : `dns:read`."
+      },
+      "delete": {
+        "operationId": "deletePublicDnsZone",
+        "summary": "Supprimer une zone",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "name": "confirm",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Fait",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "`?confirm=true` obligatoire : le domaine ne répond plus.\n\nPermission requise : `dns:write`."
+      }
+    },
+    "/dns/zones/{zone}/verify": {
+      "post": {
+        "operationId": "verifyPublicDnsZone",
+        "summary": "Vérifier la preuve d’un domaine enregistré ailleurs",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsZone"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Permission requise : `dns:write`."
+      }
+    },
+    "/dns/zones/{zone}/records": {
+      "get": {
+        "operationId": "listPublicDnsRecords",
+        "summary": "Lister les enregistrements",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "Version de la ressource, à renvoyer dans `If-Match`",
+                "schema": {
+                  "type": "string",
+                  "example": "\"a41f0c\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicDnsRecord"
+                      }
+                    },
+                    "version": {
+                      "type": "string",
+                      "example": "9b2c41f07ad3e5c1"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Permission requise : `dns:read`."
+      },
+      "post": {
+        "operationId": "createPublicDnsRecord",
+        "summary": "Ajouter un jeu d’enregistrements",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Créé",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "Version de la ressource, à renvoyer dans `If-Match`",
+                "schema": {
+                  "type": "string",
+                  "example": "\"a41f0c\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "`409 dns_record_exists` si ce nom et ce type existent déjà (utiliser PUT).\n\nPermission requise : `dns:write`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicDnsRecordInput"
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updatePublicDnsRecords",
+        "summary": "Modifier plusieurs jeux d’un coup",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "Version de la ressource, à renvoyer dans `If-Match`",
+                "schema": {
+                  "type": "string",
+                  "example": "\"a41f0c\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsWriteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Tout ou rien, en une seule écriture (1 à 200 changements) ; `If-Match` : version lue, sinon `412`. `?dry_run=true` : contrôles seulement.\n\nPermission requise : `dns:write`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicDnsChangeSet"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dns/zones/{zone}/records/{record}": {
+      "get": {
+        "operationId": "getPublicDnsRecord",
+        "summary": "Lire un jeu d’enregistrements",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "www/A"
+            },
+            "description": "Nom relatif et type, séparés par / (encodé %2F)"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "Version de la ressource, à renvoyer dans `If-Match`",
+                "schema": {
+                  "type": "string",
+                  "example": "\"a41f0c\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsRecord"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Permission requise : `dns:read`."
+      },
+      "put": {
+        "operationId": "replacePublicDnsRecord",
+        "summary": "Remplacer un jeu d’enregistrements",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "www/A"
+            },
+            "description": "Nom relatif et type, séparés par / (encodé %2F)"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "Version de la ressource, à renvoyer dans `If-Match`",
+                "schema": {
+                  "type": "string",
+                  "example": "\"a41f0c\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Permission requise : `dns:write`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ttl": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 86400
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "maxItems": 100
+                  },
+                  "confirm_email_records": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "values"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deletePublicDnsRecord",
+        "summary": "Supprimer un jeu d’enregistrements",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "name": "record",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "www/A"
+            },
+            "description": "Nom relatif et type, séparés par / (encodé %2F)"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Fait",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Enregistrements de la messagerie : `?confirm_email_records=true`.\n\nPermission requise : `dns:write`."
+      }
+    },
+    "/dns/zones/{zone}/export": {
+      "get": {
+        "operationId": "exportPublicDnsZone",
+        "summary": "Exporter la zone (BIND)",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Fichier texte",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "text/dns": {
+                "schema": {
+                  "type": "string",
+                  "example": "web 300 IN A 10.20.1.12"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Permission requise : `dns:read`."
+      }
+    },
+    "/dns/zones/{zone}/import": {
+      "post": {
+        "operationId": "importPublicDnsZone",
+        "summary": "Importer un fichier de zone (BIND)",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsImportResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "`mode` : `merge` (ajoute et remplace) ou `replace` (la zone devient le fichier). `?dry_run=true` : aperçu sans rien écrire. Lignes refusées détaillées.\n\nPermission requise : `dns:write`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "zone_file": {
+                    "type": "string",
+                    "example": "$TTL 300\n@ IN A 203.0.113.20"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "merge",
+                      "replace"
+                    ]
+                  },
+                  "confirm_email_records": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "zone_file"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dns/zones/{zone}/propagation": {
+      "get": {
+        "operationId": "getPublicDnsPropagation",
+        "summary": "Propagation sur les serveurs de noms",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsPropagation"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Numéro de série du SOA lu sur chaque serveur de noms.\n\nPermission requise : `dns:read`."
+      }
+    },
+    "/dns/zones/{zone}/changes": {
+      "get": {
+        "operationId": "listPublicDnsChanges",
+        "summary": "Journal des modifications (90 jours)",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PublicDnsChange"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Les modifications faites hors de l’espace client et de l’API n’y figurent pas.\n\nPermission requise : `dns:read`."
+      }
+    },
+    "/dns/zones/{zone}/changes/{change_id}/undo": {
+      "post": {
+        "operationId": "undoPublicDnsChange",
+        "summary": "Annuler une modification",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^chg-[0-9]+$",
+              "example": "chg-418"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "Version de la ressource, à renvoyer dans `If-Match`",
+                "schema": {
+                  "type": "string",
+                  "example": "\"a41f0c\""
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsWriteResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Seulement si la zone n’a pas changé depuis (`409 dns_change_not_undoable`).\n\nPermission requise : `dns:write`."
+      }
+    },
+    "/dns/zones/{zone}/dnssec": {
+      "get": {
+        "operationId": "getPublicDnsDnssec",
+        "summary": "Lire l’état DNSSEC",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsDnssec"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Permission requise : `dns:read`."
+      },
+      "put": {
+        "operationId": "setPublicDnsDnssec",
+        "summary": "Activer ou couper DNSSEC",
+        "tags": [
+          "Zones DNS"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "rubinelle-formation.fr"
+            },
+            "description": "Nom de la zone"
+          },
+          {
+            "$ref": "#/components/parameters/TestScenario"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicDnsDnssec"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Unprocessable"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "x-required-scopes": [
+          "dns:write"
+        ],
+        "x-status": "available",
+        "x-test-mode": "simulated",
+        "description": "Actif quand l’enregistrement DS est visible dans la zone parente ; coupure : DS retiré d’abord, puis signature arrêtée.\n\nPermission requise : `dns:write`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/catalog/applications": {
+      "get": {
+        "operationId": "listApplications",
+        "summary": "Lister les applications en un clic",
+        "tags": [
+          "Applications"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          },
+          {
+            "name": "product",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "example": "vps-start"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Succès",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/X-Request-Id"
+              },
+              "CorceLink-Mode": {
+                "$ref": "#/components/headers/CorceLink-Mode"
+              },
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Application"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        },
+        "x-required-scopes": [
+          "vps:read",
+          "cloud:read"
+        ],
+        "x-status": "available",
+        "x-test-mode": "reference",
+        "description": "Catalogue des applications installées au premier démarrage d’un VPS (`POST /v1/compute/vps`, `POST /v1/compute/vps/{vps_id}/reinstall`) ou d’une instance (`POST /v1/cloud/instances`). `?product=` : disponibilité pour cette offre de VPS (système de base installable, ressources suffisantes).\n\nPermission requise : une parmi `vps:read`, `cloud:read`."
+      }
     }
   },
   "components": {
@@ -28326,7 +30174,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "clk_live_… ou clk_test_…",
-        "description": "Clé API de l’espace client : `clk_live_…` (production) ou `clk_test_…` (mode test, comptes revendeurs, 1.42.0). Permissions disponibles :\n\n- `account:read` : Lire le compte et la clé utilisée\n- `vps:read` : Lire les VPS, leurs mesures, sauvegardes, pare-feu et journal\n- `vps:write` : Agir sur les VPS : alimentation, pare-feu, sauvegardes, réinstallation, console\n- `network:read` : Lire les réseaux privés\n- `network:write` : Modifier les réseaux privés : membres, options, routes\n- `billing:read` : Lire les factures, devis et le crédit\n- `support:read` : Lire les demandes d’assistance\n- `support:write` : Ouvrir des demandes, y répondre et les fermer\n- `cloud:read` : Lire le cloud public : régions, types, projets, instances, IP, solde et consommation\n- `cloud:write` : Agir sur le cloud public (créations, alimentation, IP, suppression), dans la limite du plafond par clé\n- `orders:write` : Commander et rendre des adresses IP des VPS (factures, carte par défaut), dans la limite du plafond par clé ; jamais donnée d’office\n- `webhooks:read` : Lire les webhooks du compte et leurs envois (1.23.0)\n- `webhooks:write` : Ajouter, modifier, essayer et supprimer les webhooks du compte (1.23.0)\n- `affiliate:read` : Lire l’affiliation : code, liens, chiffres, commissions et avantage offert aux filleuls (1.31.0)\n- `reseller:read` : Lire le profil revendeur : taux, prix revendeur, conditions de revente, crédit et limites (1.38.0) ; blocs d’adresses du revendeur (1.41.0) ; comptes revendeurs seulement\n- `reseller:write` : Poser les références de revente des services (1.38.0) ; marquer les adresses de vos blocs utilisées chez vous (1.41.0) ; comptes revendeurs seulement\n- `orders:cancel` : Résilier un VPS (compte revendeur) et rendre des adresses IP ; jamais donnée d’office (1.39.0)\n- `abuse:read` : Lire les signalements d’abus de vos services ; comptes revendeurs seulement (1.40.0)\n- `abuse:write` : Répondre aux signalements d’abus avec les mesures prises ; comptes revendeurs seulement (1.40.0)"
+        "description": "Clé API de l’espace client : `clk_live_…` (production) ou `clk_test_…` (mode test, comptes revendeurs, 1.42.0). Permissions disponibles :\n\n- `account:read` : Lire le compte et la clé utilisée\n- `vps:read` : Lire les VPS, leurs mesures, sauvegardes, pare-feu et journal\n- `vps:write` : Agir sur les VPS : alimentation, pare-feu, sauvegardes, réinstallation, console\n- `network:read` : Lire les réseaux privés\n- `network:write` : Modifier les réseaux privés : membres, options, routes\n- `billing:read` : Lire les factures, devis et le crédit\n- `support:read` : Lire les demandes d’assistance\n- `support:write` : Ouvrir des demandes, y répondre et les fermer\n- `cloud:read` : Lire le cloud public : régions, types, projets, instances, IP, solde et consommation\n- `cloud:write` : Agir sur le cloud public (créations, alimentation, IP, suppression), dans la limite du plafond par clé\n- `orders:write` : Commander et rendre des adresses IP des VPS (factures, carte par défaut), dans la limite du plafond par clé ; jamais donnée d’office\n- `webhooks:read` : Lire les webhooks du compte et leurs envois (1.23.0)\n- `webhooks:write` : Ajouter, modifier, essayer et supprimer les webhooks du compte (1.23.0)\n- `affiliate:read` : Lire l’affiliation : code, liens, chiffres, commissions et avantage offert aux filleuls (1.31.0)\n- `reseller:read` : Lire le profil revendeur : taux, prix revendeur, conditions de revente, crédit et limites (1.38.0) ; blocs d’adresses du revendeur (1.41.0) ; comptes revendeurs seulement\n- `reseller:write` : Poser les références de revente des services (1.38.0) ; marquer les adresses de vos blocs utilisées chez vous (1.41.0) ; comptes revendeurs seulement\n- `orders:cancel` : Résilier un VPS (compte revendeur) et rendre des adresses IP ; jamais donnée d’office (1.39.0)\n- `abuse:read` : Lire les signalements d’abus de vos services ; comptes revendeurs seulement (1.40.0)\n- `abuse:write` : Répondre aux signalements d’abus avec les mesures prises ; comptes revendeurs seulement (1.40.0)\n- `dns:read` : Lire les zones DNS publiques, leurs enregistrements, leur journal et leur propagation (1.44.0)\n- `dns:write` : Modifier les zones DNS publiques : enregistrements, import, annulation, DNSSEC (1.44.0)"
       }
     },
     "schemas": {
@@ -29513,6 +31361,9 @@
             "type": "string",
             "format": "date-time",
             "description": "Date de création"
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationInstall"
           }
         },
         "required": [
@@ -29593,7 +31444,7 @@
                 "$ref": "#/components/schemas/MetricSeries"
               }
             ],
-            "description": "Mémoire utilisée, en octets"
+            "description": "Mémoire occupée, en octets, vue par l’hyperviseur : cache système du serveur compris (Linux garde en mémoire les fichiers lus récemment et libère ce cache dès qu’une application en a besoin). Pour la mémoire réellement disponible : `free -h` sur le serveur, colonne available (1.44.0)"
           },
           "network_in": {
             "allOf": [
@@ -34229,7 +36080,9 @@
                 "reseller:write",
                 "orders:cancel",
                 "abuse:read",
-                "abuse:write"
+                "abuse:write",
+                "dns:read",
+                "dns:write"
               ]
             },
             "description": "Permissions"
@@ -35199,6 +37052,9 @@
                 "type": "null"
               }
             ]
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationInstall"
           }
         },
         "required": [
@@ -35549,6 +37405,9 @@
                 "type": "null"
               }
             ]
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationChoice"
           }
         },
         "required": [
@@ -36037,6 +37896,28 @@
               "invoice"
             ]
           },
+          "ipv4": {
+            "type": "object",
+            "properties": {
+              "default_network": {
+                "type": "string",
+                "description": "Adresse d’un VPS commandé sans `ipv4` ni `network` : une adresse CorceLink, ou la première adresse libre de vos blocs (dans l’ordre de `GET /v1/network/external-prefixes`)",
+                "enum": [
+                  "corcelink",
+                  "external"
+                ]
+              },
+              "corcelink_allowed": {
+                "type": "boolean",
+                "description": "Adresse CorceLink possible sur demande (`\"network\": \"corcelink\"`) ; sinon `403 corcelink_network_not_allowed`"
+              }
+            },
+            "required": [
+              "default_network",
+              "corcelink_allowed"
+            ],
+            "description": "1.43.0 : réseau par défaut des VPS, réglé par CorceLink selon vos conditions"
+          },
           "credit": {
             "type": "object",
             "properties": {
@@ -36192,6 +38073,7 @@
           "discount_rates",
           "rate_history",
           "payment_mode",
+          "ipv4",
           "credit",
           "limits",
           "terms"
@@ -36225,7 +38107,7 @@
           },
           "image": {
             "type": "string",
-            "description": "Image : `images` de l’offre dans le catalogue",
+            "description": "Image : `images` de l’offre dans le catalogue ; facultatif avec `application` (1.44.0)",
             "example": "debian-13"
           },
           "hostname": {
@@ -36266,23 +38148,25 @@
           },
           "ipv4": {
             "type": "string",
-            "description": "1.41.0 : adresse IPv4 libre d’un de vos blocs (`GET /v1/network/external-prefixes/{prefix_id}`, champ `free`) : seule adresse du VPS, avec la passerelle et le masque du bloc. Absente : adresse CorceLink",
+            "description": "1.41.0 : adresse IPv4 libre d’un de vos blocs (`GET /v1/network/external-prefixes/{prefix_id}`, champ `free`) : seule adresse du VPS, avec la passerelle et le masque du bloc. Sans `ipv4` ni `network` : réseau par défaut de votre profil (1.43.0, `GET /v1/reseller`, `ipv4.default_network`)",
             "example": "203.0.113.9"
           },
           "network": {
             "type": "string",
-            "description": "1.41.0 : `corcelink` (par défaut), ou l’identifiant (`xpf-…`) ou le préfixe d’un de vos blocs : sa première adresse libre, ou l’adresse `ipv4` qui doit y être",
+            "description": "1.41.0 : `corcelink` (une adresse CorceLink, si vos conditions le permettent), ou l’identifiant (`xpf-…`) ou le préfixe d’un de vos blocs : sa première adresse libre, ou l’adresse `ipv4` qui doit y être. Absent : réseau par défaut de votre profil (1.43.0)",
             "example": "xpf-3a9c0d21"
           },
           "dry_run": {
             "type": "boolean",
             "description": "Devis seulement : rien n’est commandé",
             "default": false
+          },
+          "application": {
+            "$ref": "#/components/schemas/ApplicationChoice"
           }
         },
         "required": [
           "product",
-          "image",
           "hostname",
           "reseller_ref"
         ]
@@ -40180,6 +42064,920 @@
           "count"
         ]
       },
+      "PublicDnsZone": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "rubinelle-formation.fr",
+            "description": "Nom de la zone (sert d’identifiant)"
+          },
+          "name": {
+            "type": "string",
+            "example": "rubinelle-formation.fr"
+          },
+          "status": {
+            "type": "string",
+            "description": "pending_verification : domaine enregistré ailleurs, en attente de la preuve TXT",
+            "enum": [
+              "active",
+              "pending_verification"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "description": "domain : domaine du compte ; external : domaine enregistré ailleurs ; manual : rattachée par CorceLink",
+            "enum": [
+              "domain",
+              "external",
+              "manual"
+            ]
+          },
+          "reference": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "Référence de revente (compte revendeur)",
+                "example": "cli-0042.dns"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "records_count": {
+            "type": "integer",
+            "example": 12
+          },
+          "nameservers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "ns101.corcelink.fr"
+            }
+          },
+          "dnssec": {
+            "type": "string",
+            "enum": [
+              "off",
+              "signing",
+              "active",
+              "disabling"
+            ]
+          },
+          "verification": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "example": "_corcelink-verification.cabinet-rubinelle.fr"
+                  },
+                  "type": {
+                    "type": "string",
+                    "const": "TXT"
+                  },
+                  "value": {
+                    "type": "string",
+                    "example": "corcelink-verification=8c1d…"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Date de création"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "value",
+                  "expires_at"
+                ],
+                "description": "Preuve à publier chez l’hébergeur DNS actuel (zone en attente)"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "Version de la zone (lecture d’une zone) : à renvoyer dans If-Match",
+            "example": "9b2c41f07ad3e5c1"
+          },
+          "serial": {
+            "type": "integer",
+            "example": 2026120201
+          },
+          "created_at": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "Date de création"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "Date de création"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "origin",
+          "reference",
+          "records_count",
+          "nameservers",
+          "dnssec",
+          "verification",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "PublicDnsRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "www/A",
+            "description": "Nom relatif et type"
+          },
+          "name": {
+            "type": "string",
+            "example": "www",
+            "description": "Nom relatif à la zone ; @ pour la racine"
+          },
+          "fqdn": {
+            "type": "string",
+            "example": "www.rubinelle-formation.fr"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "A",
+              "AAAA",
+              "CNAME",
+              "MX",
+              "TXT",
+              "SRV",
+              "CAA",
+              "NS",
+              "SOA"
+            ]
+          },
+          "ttl": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "example": 300
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "203.0.113.20"
+            },
+            "description": "Valeurs du jeu (une par enregistrement) ; TXT sans guillemets, découpé automatiquement"
+          },
+          "read_only": {
+            "type": "boolean",
+            "description": "SOA et NS de la racine : gérés par CorceLink"
+          },
+          "managed_by": {
+            "oneOf": [
+              {
+                "type": "string",
+                "description": "Enregistrements posés par la messagerie de CorceLink : modification sur confirmation (`confirm_email_records`)",
+                "enum": [
+                  "email"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_id": {
+            "type": "string",
+            "example": "chg-418"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fqdn",
+          "type",
+          "ttl",
+          "values",
+          "read_only",
+          "managed_by"
+        ]
+      },
+      "PublicDnsRecordInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "www"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "A",
+              "AAAA",
+              "CNAME",
+              "MX",
+              "TXT",
+              "SRV",
+              "CAA",
+              "NS"
+            ]
+          },
+          "ttl": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "example": 300
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "203.0.113.20"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          },
+          "confirm_email_records": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "values"
+        ]
+      },
+      "PublicDnsChangeSet": {
+        "type": "object",
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "upsert",
+                    "delete"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "example": "www"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "A",
+                    "AAAA",
+                    "CNAME",
+                    "MX",
+                    "TXT",
+                    "SRV",
+                    "CAA",
+                    "NS"
+                  ]
+                },
+                "ttl": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 86400
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "type"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 200
+          },
+          "confirm_email_records": {
+            "type": "boolean",
+            "description": "Confirme la modification des enregistrements posés par la messagerie"
+          }
+        },
+        "required": [
+          "changes"
+        ]
+      },
+      "PublicDnsWriteResult": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "9b2c41f07ad3e5c1"
+          },
+          "serial": {
+            "type": "integer",
+            "example": 2026120202
+          },
+          "change_id": {
+            "oneOf": [
+              {
+                "type": "string",
+                "example": "chg-419"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "changes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "PublicDnsImportResult": {
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "merge"
+            ]
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "deleted": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "ignored_lines": {
+            "type": "integer"
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line": {
+                  "type": "integer"
+                },
+                "code": {
+                  "type": "string",
+                  "example": "type_not_supported"
+                },
+                "detail": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "version": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "dry_run",
+          "applied",
+          "mode",
+          "added",
+          "changed",
+          "deleted",
+          "ignored_lines",
+          "refused"
+        ]
+      },
+      "PublicDnsPropagation": {
+        "type": "object",
+        "properties": {
+          "expected_serial": {
+            "type": "integer",
+            "example": 2026120202
+          },
+          "propagated": {
+            "type": "integer",
+            "example": 3
+          },
+          "total": {
+            "type": "integer",
+            "example": 4
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "nameserver": {
+                  "type": "string",
+                  "example": "ns101.corcelink.fr"
+                },
+                "serial": {
+                  "oneOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "up_to_date": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "nameserver",
+                "serial",
+                "up_to_date"
+              ]
+            }
+          }
+        },
+        "required": [
+          "expected_serial",
+          "propagated",
+          "total",
+          "servers"
+        ]
+      },
+      "PublicDnsChange": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "chg-418"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Date de création"
+          },
+          "author": {
+            "type": "string",
+            "example": "clé d’API « Déploiement »"
+          },
+          "source": {
+            "type": "string",
+            "description": "Espace client, API, import d’un fichier de zone, annulation, administration",
+            "enum": [
+              "panel",
+              "api",
+              "import",
+              "undo",
+              "admin"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "example": "www A ajouté"
+          },
+          "undone_at": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "Date de création"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undoable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "author",
+          "source",
+          "summary",
+          "undone_at",
+          "undoable"
+        ]
+      },
+      "PublicDnsDnssec": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "signing",
+              "active",
+              "disabling"
+            ]
+          },
+          "ds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "rubinelle-formation.fr. 3600 IN DS 31406 13 2 9C1F…"
+            }
+          },
+          "ds_published_by": {
+            "type": "string",
+            "description": "corcelink : domaine du compte (DS publié par CorceLink au registre) ; customer : domaine enregistré ailleurs",
+            "enum": [
+              "corcelink",
+              "customer"
+            ]
+          },
+          "ds_seen_at": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "description": "Date de création"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "ds",
+          "ds_published_by",
+          "ds_seen_at"
+        ]
+      },
+      "ApplicationChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "example": "wordpress",
+                "description": "Identifiant du catalogue (`GET /v1/catalog/applications`)"
+              },
+              "domain": {
+                "type": "string",
+                "example": "blog.rubinelle-formation.fr",
+                "description": "Facultatif : si sa zone est chez CorceLink, enregistrements A et AAAA posés et certificat HTTPS demandé par le script"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "description": "1.44.0 : application en un clic, installée au premier démarrage sur l’une de ses bases (Debian 13, Ubuntu LTS). Aussi accepté : son identifiant seul."
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "Application": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "wordpress"
+          },
+          "name": {
+            "type": "string",
+            "example": "WordPress"
+          },
+          "version": {
+            "oneOf": [
+              {
+                "type": "string",
+                "example": "7.1.5",
+                "description": "Version épinglée ; null : versions du système"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "base_images": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "example": "debian-13"
+            }
+          },
+          "minimum": {
+            "type": "object",
+            "properties": {
+              "vcpus": {
+                "type": "integer"
+              },
+              "memory_mb": {
+                "type": "integer"
+              },
+              "disk_gb": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "vcpus",
+              "memory_mb",
+              "disk_gb"
+            ]
+          },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "port": {
+                  "type": "string",
+                  "example": "443"
+                },
+                "protocol": {
+                  "type": "string",
+                  "enum": [
+                    "tcp",
+                    "udp"
+                  ]
+                }
+              },
+              "required": [
+                "port",
+                "protocol"
+              ]
+            }
+          },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "certificate",
+              "records_only",
+              "none"
+            ]
+          },
+          "credentials": {
+            "type": "boolean",
+            "description": "Identifiants générés, remis une seule fois par un lien secret"
+          },
+          "documentation_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Avec `?product=` : proposée pour cette offre"
+          },
+          "unavailable_reason": {
+            "oneOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "base_image",
+                  "resources",
+                  "not_offered"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "summary",
+          "base_images",
+          "minimum",
+          "ports",
+          "domain",
+          "credentials",
+          "documentation_url"
+        ]
+      },
+      "ApplicationInstall": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "application": {
+                "type": "string",
+                "example": "wordpress"
+              },
+              "version": {
+                "type": "string",
+                "example": "7.1.5"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "installing",
+                  "ready",
+                  "failed"
+                ]
+              },
+              "step": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "amorce",
+                      "systeme",
+                      "application",
+                      "fin"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "domain": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "admin_url": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "certificate": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "attente",
+                      "absent"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "credentials_url": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Lien secret à usage unique (7 jours)"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ports": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "port": {
+                      "type": "string"
+                    },
+                    "protocol": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "port",
+                    "protocol"
+                  ]
+                }
+              },
+              "ready_at": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Date de création"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "application",
+              "version",
+              "status",
+              "step",
+              "domain",
+              "admin_url",
+              "certificate",
+              "credentials_url",
+              "ports",
+              "ready_at"
+            ],
+            "description": "1.44.0 : application en un clic (dernière installation demandée)"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
       "PageVps": {
         "type": "object",
         "properties": {
@@ -41112,7 +43910,9 @@
     "reseller:write": "Poser les références de revente des services (1.38.0) ; marquer les adresses de vos blocs utilisées chez vous (1.41.0) ; comptes revendeurs seulement",
     "orders:cancel": "Résilier un VPS (compte revendeur) et rendre des adresses IP ; jamais donnée d’office (1.39.0)",
     "abuse:read": "Lire les signalements d’abus de vos services ; comptes revendeurs seulement (1.40.0)",
-    "abuse:write": "Répondre aux signalements d’abus avec les mesures prises ; comptes revendeurs seulement (1.40.0)"
+    "abuse:write": "Répondre aux signalements d’abus avec les mesures prises ; comptes revendeurs seulement (1.40.0)",
+    "dns:read": "Lire les zones DNS publiques, leurs enregistrements, leur journal et leur propagation (1.44.0)",
+    "dns:write": "Modifier les zones DNS publiques : enregistrements, import, annulation, DNSSEC (1.44.0)"
   },
   "x-tagGroups": [
     {
@@ -41133,13 +43933,15 @@
         "VPS",
         "Adresses IP",
         "Pare-feu",
-        "Sauvegardes"
+        "Sauvegardes",
+        "Applications"
       ]
     },
     {
       "name": "Réseau",
       "tags": [
-        "Réseaux privés"
+        "Réseaux privés",
+        "Zones DNS"
       ]
     },
     {
