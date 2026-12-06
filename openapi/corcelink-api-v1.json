@@ -11492,7 +11492,7 @@
         ],
         "x-status": "available",
         "x-test-mode": "unavailable",
-        "description": "Un domaine envoyé vers vos serveurs DNS (adresse, port 53 par défaut, 4 au plus), comme les règles du Resolver de Route 53.\n\nPermission requise : `network:write`.",
+        "description": "Un domaine envoyé vers vos serveurs DNS (adresse, port 53 par défaut, 4 au plus).\n\nPermission requise : `network:write`.",
         "requestBody": {
           "required": true,
           "content": {

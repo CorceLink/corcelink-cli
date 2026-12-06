@@ -12663,7 +12663,7 @@
    "path": "/network/resolver-rules",
    "summary_fr": "Créer une règle de transfert",
    "summary_en": "Create resolver rule",
-   "description": "Un domaine envoyé vers vos serveurs DNS (adresse, port 53 par défaut, 4 au plus), comme les règles du Resolver de Route 53.",
+   "description": "Un domaine envoyé vers vos serveurs DNS (adresse, port 53 par défaut, 4 au plus).",
    "scopes": [
     "network:write"
    ],
