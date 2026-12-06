@@ -1,5 +1,5 @@
 {
- "api_version": "1.46.0",
+ "api_version": "1.47.0",
  "groups": [
   {
    "words": [
@@ -9027,7 +9027,11 @@
        "NAPTR",
        "URI",
        "LOC",
-       "DS"
+       "DS",
+       "PTR",
+       "CERT",
+       "OPENPGPKEY",
+       "SMIMEA"
       ]
      },
      {
