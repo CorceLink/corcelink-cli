@@ -1,5 +1,5 @@
 {
- "api_version": "1.45.0",
+ "api_version": "1.46.0",
  "groups": [
   {
    "words": [
@@ -9019,7 +9019,15 @@
        "TXT",
        "SRV",
        "CAA",
-       "NS"
+       "NS",
+       "HTTPS",
+       "SVCB",
+       "TLSA",
+       "SSHFP",
+       "NAPTR",
+       "URI",
+       "LOC",
+       "DS"
       ]
      },
      {
