@@ -1,5 +1,5 @@
 {
- "api_version": "1.47.0",
+ "api_version": "1.48.0",
  "groups": [
   {
    "words": [
@@ -14353,7 +14353,7 @@
    "path": "/compute/vps/{vps_id}/backups",
    "summary_fr": "Créer une sauvegarde",
    "summary_en": "Create backup",
-   "description": "Le VPS reste en service pendant la sauvegarde.",
+   "description": "Le VPS reste en service pendant la sauvegarde. Nombre de sauvegardes à la demande atteint : 409 backup_limit, rien n’est remplacé à votre place (1.48.0).",
    "scopes": [
     "vps:write"
    ],
