@@ -1,5 +1,5 @@
 {
- "api_version": "1.49.0",
+ "api_version": "1.50.0",
  "groups": [
   {
    "words": [
@@ -14520,7 +14520,7 @@
    "path": "/compute/vps/{vps_id}/backups/{backup_id}",
    "summary_fr": "Protéger une sauvegarde",
    "summary_en": "Update backup",
-   "description": "Une sauvegarde protégée n’est jamais supprimée par la rotation automatique.",
+   "description": "Une sauvegarde protégée n’est jamais supprimée par la rotation automatique. Au plus 2 sauvegardes de nuit protégées par VPS : au-delà, 409 backup_protect_limit (1.50.0).",
    "scopes": [
     "vps:write"
    ],
