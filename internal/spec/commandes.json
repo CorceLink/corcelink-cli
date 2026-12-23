@@ -1,5 +1,5 @@
 {
- "api_version": "1.48.0",
+ "api_version": "1.49.0",
  "groups": [
   {
    "words": [
@@ -16005,7 +16005,7 @@
    "path": "/compute/vps/{vps_id}/reinstall",
    "summary_fr": "Réinstaller un VPS",
    "summary_en": "Reinstall VPS",
-   "description": "Installe un système neuf. Toutes les données du disque sont effacées. L’adresse IP, les règles de pare-feu, le reverse DNS et les réseaux privés sont conservés. Le nouveau mot de passe root est transmis par un lien à usage unique dans le résultat de l’opération.",
+   "description": "Installe un système neuf. Toutes les données du disque sont effacées. L’adresse IP, les règles de pare-feu, le reverse DNS et les réseaux privés sont conservés. Le nouveau mot de passe root est transmis par un lien à usage unique dans le résultat de l’opération. Avant toute suppression, CorceLink vérifie que le système peut être installé sur ce VPS ; sinon 409 reinstall_unavailable, rien n’est modifié (1.49.0).",
    "scopes": [
     "vps:write"
    ],
