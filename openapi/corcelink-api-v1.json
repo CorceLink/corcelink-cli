@@ -35717,7 +35717,7 @@
                 "properties": {
                   "affiliate_code": {
                     "type": "string",
-                    "example": "jellywatch",
+                    "example": "partenaire-a",
                     "description": "Code de l’affilié de la part de qui le compte est venu"
                   },
                   "since": {
@@ -35802,7 +35802,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "example": "jellywatch"
+            "example": "partenaire-a"
           },
           "state": {
             "type": "string",
@@ -35829,12 +35829,12 @@
               "website": {
                 "type": "string",
                 "format": "uri",
-                "example": "https://www.corcelink.fr/?aff=jellywatch"
+                "example": "https://www.corcelink.fr/?aff=partenaire-a"
               },
               "client_area": {
                 "type": "string",
                 "format": "uri",
-                "example": "https://espace-client.corcelink.fr/?aff=jellywatch"
+                "example": "https://espace-client.corcelink.fr/?aff=partenaire-a"
               }
             }
           },
